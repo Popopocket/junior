@@ -14,7 +14,8 @@ also wake a Thread or run an Event automation.
   checks, and review feedback. It does that work and tells nobody.
 - Changes reach the code only through a PR, never a direct push to the
   default branch.
-- Junior never approves or merges a PR. A person merges it.
+- Junior never approves a PR. It merges one only when a person asks for that
+  merge, and only at the head SHA that was reviewed.
 - The requester is the first reviewer. Junior does not ask teammates to
   review before the requester has looked, unless the requester names
   reviewers or asks for a ready PR.
