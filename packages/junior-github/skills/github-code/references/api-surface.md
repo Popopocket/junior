@@ -13,7 +13,7 @@ If the user omits `owner/repo`, use `github.repo` from `<configuration>`. Then p
 | `github.actions.read`        | `gh run list`, `gh run view`, `gh run watch`, `gh workflow list`, `gh workflow view` |
 | `github.actions.write`       | `gh workflow run`, `gh run rerun`, `gh run cancel`                                   |
 | `github.contents.read`       | `github_cloneRepository`, `git fetch`                                                |
-| `github.contents.write`      | Git smart-HTTP `git push` to branches other than the default branch only             |
+| `github.contents.write`      | Git smart-HTTP `git push` to branches other than the default branch; SHA-pinned PR merge |
 | `github.workflows.write`     | Workflow-file changes on push                                                        |
 | `github.pull-requests.read`  | `gh pr view`, `gh pr list`, `gh pr diff`, `gh pr checks`                             |
 | `github.pull-requests.write` | GitHub tools and supported REST writes                                               |
@@ -47,6 +47,7 @@ If the user omits `owner/repo`, use `github.repo` from `<configuration>`. Then p
 | Inline review comment   | `gh api repos/owner/repo/pulls/NUMBER/comments --method POST --input comment.json`              |
 | View PR / checks        | `gh pr view NUMBER --repo owner/repo` / `gh pr checks NUMBER --repo owner/repo`                 |
 | PR merge state          | `gh pr view NUMBER --repo owner/repo --json mergeStateStatus,reviewDecision,autoMergeRequest`   |
+| Merge reviewed PR | `gh api repos/owner/repo/pulls/NUMBER/merge --method PUT -f sha=HEAD_SHA -f merge_method=squash` |
 | Branch merge rules      | `gh api repos/owner/repo/rules/branches/BRANCH`                                                 |
 | Diff PR                 | `gh pr diff NUMBER --repo owner/repo`                                                           |
 | List runs               | `gh run list -R owner/repo --workflow WORKFLOW`                                                 |
@@ -58,7 +59,8 @@ If the user omits `owner/repo`, use `github.repo` from `<configuration>`. Then p
 - A local commit does not call GitHub. A push uses installation credentials. Workflow changes also need `workflows.write`.
 - Deepen a shallow clone before work that needs old history. Do not force-push to work around missing history.
 - Stacks: open each PR with `github_createPullRequest`, based on the branch below. When its base is the head of another open PR, the tool links it into a GitHub stack and returns `stack`; do not run `gh stack link` for it. No `stack` means GitHub could not stack it. Without local stack state, run `gh stack checkout STACK_NUMBER` first. Do not pass `--open`.
-- Junior does not support merges, forks, repository administration, REST content or Git database writes, direct PR update or review writes, auto-merge, or GraphQL mutations.
+- Merge only when the user explicitly asks for it. First read the PR head SHA, checks, reviews, and branch merge rules. Use the REST merge endpoint with that full SHA; `gh pr merge` uses GraphQL, which the proxy denies. If the head changed, review the new changes first. Do not bypass branch protection. Read the PR back to confirm the merge.
+- Junior does not support forks, repository administration, REST content or Git database writes, direct PR update or review writes, auto-merge, or GraphQL mutations.
 - Reviews and inline comments use the App bot.
 - PR labels/assignees use issue endpoints; load `github-issues` for those.
 - In GitHub tool text, embed a local image by its sandbox path. The tool publishes it as a public image. A `gh api` write does not, so use `publishImage` first there. Do not use private Slack file links.

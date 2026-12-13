@@ -1398,78 +1398,92 @@ describe("sandbox egress proxy integration", () => {
     });
   });
 
-  it("uses GitHub App installation credentials for workflow dispatch", async () => {
-    configureGitHubAppEnv();
-    const tokenRequests = mockGitHubInstallationToken();
-    const configured = await registerGitHubPlugin({
-      appPermissions: {
-        actions: "write",
-      },
-    });
-    const credentialToken = modules.session.createSandboxEgressCredentialToken(
-      configured,
-      {
-        credentials: { actor: { platform: "system", name: "scheduler" } },
-        egressId: EGRESS_ID,
-        source: {
-          kind: "scheduled_automation",
-          automationId: "auto-1",
-          automationRunId: "run-1",
+  it.each([
+    {
+      name: "workflow dispatch",
+      method: "POST",
+      upstreamPath:
+        "/repos/getsentry/junior/actions/workflows/release.yml/dispatches",
+      body: { ref: "main", inputs: { bump: "minor" } },
+    },
+    {
+      name: "a SHA-pinned pull request merge",
+      method: "PUT",
+      upstreamPath: "/repos/getsentry/junior/pulls/780/merge",
+      body: { sha: "0123456789abcdef0123456789abcdef01234567" },
+    },
+  ])(
+    "uses GitHub App installation credentials for $name",
+    async ({ body, method, upstreamPath }) => {
+      configureGitHubAppEnv();
+      const tokenRequests = mockGitHubInstallationToken();
+      const configured = await registerGitHubPlugin({
+        appPermissions: {
+          actions: "write",
+          contents: "write",
+          pull_requests: "write",
         },
-        ttlMs: 60_000,
-      },
-    );
-    const networkPolicy = buildVercelNetworkPolicy(configured, {
-      credentialToken,
-    });
-    const forwardURL = forwardUrlFor(networkPolicy, GITHUB_API_HOST);
-    const upstreamFetch = vi.fn(
-      async (url: URL | string, init?: RequestInit) => {
-        expect(String(url)).toBe(
-          "https://api.github.com/repos/getsentry/junior/actions/workflows/release.yml/dispatches",
-        );
-        expect(init?.method).toBe("POST");
-        expect(new Headers(init?.headers).get("authorization")).toBe(
-          "Bearer installation-token",
-        );
-        return new Response(null, { status: 204 });
-      },
-    );
+      });
+      const credentialToken =
+        modules.session.createSandboxEgressCredentialToken(configured, {
+          credentials: { actor: { platform: "system", name: "scheduler" } },
+          egressId: EGRESS_ID,
+          source: {
+            kind: "scheduled_automation",
+            automationId: "auto-1",
+            automationRunId: "run-1",
+          },
+          ttlMs: 60_000,
+        });
+      const networkPolicy = buildVercelNetworkPolicy(configured, {
+        credentialToken,
+      });
+      const forwardURL = forwardUrlFor(networkPolicy, GITHUB_API_HOST);
+      const upstreamFetch = vi.fn(
+        async (url: URL | string, init?: RequestInit) => {
+          expect(String(url)).toBe(`https://api.github.com${upstreamPath}`);
+          expect(init?.method).toBe(method);
+          expect(new Headers(init?.headers).get("authorization")).toBe(
+            "Bearer installation-token",
+          );
+          return new Response(null, { status: 204 });
+        },
+      );
 
-    const response = await modules.vercel.proxyVercelSandboxEgressRequest(
-      configured,
-      proxiedRequest({
-        body: JSON.stringify({ ref: "main", inputs: { bump: "minor" } }),
-        forwardURL,
-        method: "POST",
-        upstreamHost: GITHUB_API_HOST,
-        upstreamPath:
-          "/repos/getsentry/junior/actions/workflows/release.yml/dispatches",
-      }),
-      {
-        fetch: upstreamFetch as typeof fetch,
-        verifyOidc: async () => ({ sandbox_id: EGRESS_ID }),
-      },
-    );
+      const response = await modules.vercel.proxyVercelSandboxEgressRequest(
+        configured,
+        proxiedRequest({
+          body: JSON.stringify(body),
+          forwardURL,
+          method,
+          upstreamHost: GITHUB_API_HOST,
+          upstreamPath,
+        }),
+        {
+          fetch: upstreamFetch as typeof fetch,
+          verifyOidc: async () => ({ sandbox_id: EGRESS_ID }),
+        },
+      );
 
-    expect(response.status).toBe(204);
-    expect(upstreamFetch).toHaveBeenCalledTimes(1);
-    expect(tokenRequests).toEqual([{}]);
-    const writeAudit = records.find(
-      (record) => record.eventName === "sandbox.egress.upstream.requested",
-    );
-    expect(writeAudit?.attributes).toMatchObject({
-      "app.actor.type": "system",
-      "app.credential.account": "app",
-      "app.egress.policy.decision": "allowed",
-      "app.github.repository": "getsentry/junior",
-      "app.grant.name": "installation-write",
-      "app.log.audit": true,
-      "app.source.kind": "scheduled_automation",
-      "app.task.id": "auto-1",
-      "app.task.run.id": "run-1",
-    });
-  });
+      expect(response.status).toBe(204);
+      expect(upstreamFetch).toHaveBeenCalledTimes(1);
+      expect(tokenRequests).toEqual([{}]);
+      const writeAudit = records.find(
+        (record) => record.eventName === "sandbox.egress.upstream.requested",
+      );
+      expect(writeAudit?.attributes).toMatchObject({
+        "app.actor.type": "system",
+        "app.credential.account": "app",
+        "app.egress.policy.decision": "allowed",
+        "app.github.repository": "getsentry/junior",
+        "app.grant.name": "installation-write",
+        "app.log.audit": true,
+        "app.source.kind": "scheduled_automation",
+        "app.task.id": "auto-1",
+        "app.task.run.id": "run-1",
+      });
+    },
+  );
 
   it("forwards a Git branch push with its pack bytes and records its refs", async () => {
     configureGitHubAppEnv();
@@ -2227,7 +2241,7 @@ describe("sandbox egress proxy integration", () => {
     expect(response.status).toBe(403);
     await expect(response.json()).resolves.toEqual({
       error:
-        "GitHub pull request review request body is too large to inspect before issuing credentials.",
+        "GitHub pull request write body is too large to inspect before issuing credentials.",
     });
     expect(upstreamFetch).not.toHaveBeenCalled();
   });

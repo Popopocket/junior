@@ -3,7 +3,7 @@
  *
  * Owns which GitHub requests Junior may make and which credential grant
  * each request needs. Junior-owned issue, pull request, review, and push
- * writes never fall back to user OAuth. Merge, fork, branch deletion, REST ref
+ * writes never fall back to user OAuth. Fork, branch deletion, REST ref
  * writes, and administration stay unsupported; unknown REST writes and
  * GraphQL mutations are denied. Git pushes never touch the default branch.
  */
@@ -18,6 +18,10 @@ import {
 } from "@sentry/junior-plugin-api";
 import * as z from "zod";
 import { assertGitHubSandboxGraphqlBudgetLeft } from "./graphql-budget.js";
+import {
+  assertGitHubPullRequestMergePinned,
+  isGitHubPullRequestMerge,
+} from "./pull-request-merge-policy.js";
 import { assertGitHubPullRequestApprovalDenied } from "./pull-request-review-policy.js";
 import { assertGitHubPushAllowed } from "./receive-pack-policy.js";
 import type { GitHubInstallationEnv } from "./webhooks/installation-requests.js";
@@ -481,6 +485,9 @@ function githubApiWriteGrantName(
   if (toolOnlyRestWrite(method, upstreamUrl)) {
     return "installation-write";
   }
+  if (isGitHubPullRequestMerge(method, upstreamUrl)) {
+    return "installation-write";
+  }
   return undefined;
 }
 
@@ -605,13 +612,15 @@ function applyGitHubEgressPolicy(input: {
     });
   }
 
-  assertGitHubPullRequestApprovalDenied({
+  const bodyPolicyInput = {
     ...(input.bodyText !== undefined
       ? { bodyText: input.bodyText }
       : undefined),
     method: input.method,
     upstreamUrl: input.upstreamUrl,
-  });
+  };
+  assertGitHubPullRequestApprovalDenied(bodyPolicyInput);
+  assertGitHubPullRequestMergePinned(bodyPolicyInput);
 
   const pathname = input.upstreamUrl.pathname.toLowerCase();
   const write = GITHUB_BODY_WRITES.find(
