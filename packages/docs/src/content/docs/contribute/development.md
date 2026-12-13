@@ -106,6 +106,49 @@ docker image prune -a -f --filter label=dev.junior.sandbox=snapshot
 
 This provider is for local development and QA only. Do not run untrusted workloads with it.
 
+## Run in a Linux devcontainer
+
+Use the checked-in devcontainer on Linux or WSL2 to run Node, pnpm, and the dev server in Docker and not on your host. It needs Docker Engine 25 or later, Docker Compose 2.24.4 or later, and Linux host networking. Docker Desktop on macOS and Windows does not work with this configuration.
+
+**Use it only for trusted local development.** The container mounts `/var/run/docker.sock`, and access to that socket gives root control of your host. The container is a convenience, not a security boundary. Do not use it to run code that you do not trust.
+
+Start the container from the repository root:
+
+```bash
+export COMPOSE_PROJECT_NAME=junior-devcontainer
+npx --yes --package @devcontainers/cli devcontainer up --workspace-folder "$PWD"
+npx --yes --package @devcontainers/cli devcontainer exec --workspace-folder "$PWD" bash
+```
+
+Keep `COMPOSE_PROJECT_NAME` set for later commands. The services listen only on host loopback, and their data is separate from the data of `pnpm dev` on the host:
+
+| Service  | Address           | Variable that changes the port |
+| -------- | ----------------- | ------------------------------ |
+| Postgres | `127.0.0.1:55432` | `JUNIOR_DEV_POSTGRES_PORT`     |
+| Redis    | `127.0.0.1:56379` | `JUNIOR_DEV_REDIS_PORT`        |
+| S3       | `127.0.0.1:57070` | `JUNIOR_DEV_S3_PORT`           |
+| App      | `127.0.0.1:3300`  | `JUNIOR_DEV_APP_PORT`          |
+
+For a second checkout, set another project name and other ports before you start it.
+
+Put credentials and `JUNIOR_ENCRYPTION_KEYS` in the gitignored `.env.local`. Do not put them in `.devcontainer`. Then run these commands in the container:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm build
+pnpm cli -- upgrade
+pnpm cli -- chat
+```
+
+Do not install dependencies on the host and in the container for the same checkout. The container does not change your Git hooks, and it starts no Cloudflare tunnel. Run Git on the host when the checkout is a worktree, because its Git metadata is outside the mount.
+
+To stop the services and keep their data, run this on the host:
+
+```bash
+docker compose -p "$COMPOSE_PROJECT_NAME" -f compose.yaml \
+  -f .devcontainer/backing.compose.yaml -f .devcontainer/compose.yaml stop
+```
+
 ## Work in isolated branches
 
 Worktrees are development-only contributor tooling. Use them when you want to keep your main checkout stable while reviewing a PR, testing a fix, or running a coding agent such as Codex on a task. The repo helper creates the Git worktree, copies local development files, and installs dependencies in the new checkout.
