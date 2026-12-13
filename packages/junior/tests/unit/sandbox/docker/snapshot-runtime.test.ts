@@ -4,15 +4,23 @@ import { create } from "@/chat/sandbox/snapshot/profile";
 import { useAppContext } from "../../../fixtures/app-context";
 import { pluginRuntime } from "../../../fixtures/plugin-runtime";
 
+const declared = pluginRuntime({
+  runtimeDependencies: [
+    { type: "system", package: "gh" },
+    { type: "npm", package: "vercel", version: "latest" },
+  ],
+  runtimePostinstall: [{ cmd: "agent-browser", args: ["install"] }],
+});
 const testApp = useAppContext({
-  ...pluginRuntime({
-    runtimeDependencies: [
-      { type: "system", package: "gh" },
-      { type: "npm", package: "vercel", version: "latest" },
-    ],
-    runtimePostinstall: [{ cmd: "agent-browser", args: ["install"] }],
-  }),
+  ...declared,
   env: { JUNIOR_SANDBOX_PROVIDER: "docker" },
+});
+const fullRuntimeApp = useAppContext({
+  ...declared,
+  env: {
+    JUNIOR_SANDBOX_PROVIDER: "docker",
+    JUNIOR_DOCKER_SANDBOX_FULL_RUNTIME: "1",
+  },
 });
 
 describe("Docker snapshot runtime dependencies", () => {
@@ -28,5 +36,19 @@ describe("Docker snapshot runtime dependencies", () => {
     ]);
     expect(profile?.postinstall).toEqual([]);
     expect(profile?.floating).toBe(false);
+  });
+
+  it("installs every declared dependency for the full runtime", () => {
+    const profile = create(fullRuntimeApp(), "node22");
+    expect(profile?.dependencies).toContainEqual({
+      type: "npm",
+      package: "vercel",
+      version: "latest",
+    });
+    expect(profile?.postinstall).toContainEqual({
+      cmd: "agent-browser",
+      args: ["install"],
+    });
+    expect(profile?.hash).not.toBe(create(testApp(), "node22")?.hash);
   });
 });

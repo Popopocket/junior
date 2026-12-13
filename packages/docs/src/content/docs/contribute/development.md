@@ -83,16 +83,18 @@ By default, Junior runs agent sandboxes in Vercel Sandbox. To run them in a loca
 JUNIOR_SANDBOX_PROVIDER=docker
 ```
 
-The Docker provider needs a Docker daemon on a unix socket. It uses `/var/run/docker.sock`, or the unix socket in `DOCKER_HOST`. On macOS, the daemon runs in a VM, so each sandbox sends its web traffic through an egress relay container. Each sandbox is a privileged container, so do not run untrusted workloads with it.
+The Docker provider needs Docker Engine 25 or later (API 1.44) on a unix socket. It uses `/var/run/docker.sock`, or the unix socket in `DOCKER_HOST`. On macOS, the daemon runs in a VM, so each sandbox sends its web traffic through an egress relay container. Each sandbox is a privileged container, so do not run untrusted workloads with it.
 
 The first sandbox builds the `junior-sandbox-runtime` image. This takes a few minutes. Later sandboxes start in seconds. `pnpm dev` and `pnpm cli -- chat ...` both use the provider. Each process runs its own egress proxy, and the process that last acquired a sandbox carries its web traffic.
 
-Docker sandboxes have a small toolset: `gh`, `jq`, and `ripgrep`. They do not include other plugin CLIs, browsers, or Docker. The agent installs other tools with `sudo` when it needs them. Vercel sandboxes still include every tool that the plugins declare.
+By default, Docker sandboxes have a small toolset: `gh`, `jq`, and `ripgrep`. They do not include other plugin CLIs, browsers, or Docker. The agent installs other tools with `sudo` when it needs them. Vercel sandboxes still include every tool that the plugins declare.
 
 Optional settings:
 
 - `JUNIOR_DOCKER_SANDBOX_DIR` sets the directory of the local egress CA. The default is `~/.cache/junior/docker-sandbox`.
 - `JUNIOR_DOCKER_SANDBOX_EXTRA_CA_CERTS` names a PEM file that each sandbox also trusts. Set it when your machine is behind a TLS proxy.
+- `JUNIOR_DOCKER_SANDBOX_FULL_RUNTIME=1` installs every tool that the plugins declare and runs their postinstall commands. The first snapshot build is slower and larger. Existing Threads keep their current sandbox.
+- `JUNIOR_DOCKER_RELAY_NETWORK` names the Docker network of a Junior process that runs in a container with the host Docker socket. Junior connects the egress relay of each sandbox to this network. Keep the default container host name.
 
 To remove all Docker sandboxes and snapshots:
 

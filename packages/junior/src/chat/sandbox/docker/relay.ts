@@ -1,3 +1,4 @@
+import os from "node:os";
 import {
   DockerApiError,
   dockerJson,
@@ -18,19 +19,19 @@ import { packTar } from "@/chat/sandbox/docker/tar";
 import { SANDBOX_RUNTIME } from "@/chat/sandbox/snapshot/runtime";
 import type { AppContext } from "@/app/context-types";
 
-// Module overview: the egress relay for Docker daemons in a VM.
+// Module overview: the egress relay for sandboxes that cannot reach the proxy
+// through their network gateway.
 //
-// On Docker Desktop and OrbStack, the daemon runs in a Linux VM. A sandbox
-// cannot reach a proxy on the host through its network gateway. Through
+// On Docker Desktop and OrbStack, the daemon runs in a Linux VM. Through
 // `host.docker.internal`, the host sees every connection come from one VM
-// address. So the proxy cannot tell sandboxes apart by source address.
+// address, so the proxy cannot tell sandboxes apart by source address. When
+// Junior runs in a container, the gateway is the Docker host, not Junior.
 //
-// A relay container joins the sandbox's own network. Only that sandbox can
-// reach it. The relay sends each connection to the proxy over TLS with a
-// client certificate for the sandbox's container id. The egress CA signs that
-// certificate, and the key stays in the relay container. The proxy accepts
-// only connections with a valid client certificate, so a sandbox cannot use
-// another sandbox's identity.
+// A relay container joins the sandbox's own network, and the network of a
+// containerized Junior. It accepts connections only from the sandbox, and
+// sends each one to the proxy over TLS with a client certificate for the
+// sandbox's container id. The key stays in the relay container, so a sandbox
+// cannot use another sandbox's identity.
 
 /** Host name of the Docker host as seen from a container. */
 export const RELAY_PROXY_HOST = "host.docker.internal";
@@ -38,6 +39,8 @@ const RELAY_PORT = 15080;
 const RELAY_DIR = "/run/junior-relay";
 /** Label with the proxy port that the relay sends to. */
 const TARGET_LABEL = "dev.junior.sandbox.relay-target";
+/** Label with the sandbox address and proxy host that the relay connects. */
+const ROUTE_LABEL = "dev.junior.sandbox.relay-route";
 
 interface RelayInspect {
   Id: string;
@@ -50,10 +53,33 @@ interface RelayInspect {
  * Return whether sandboxes reach the proxy through a relay.
  *
  * On Linux, the Docker daemon runs on this host, and the sandbox network
- * gateway is a host address. Other systems run the daemon in a VM.
+ * gateway is a host address. Other systems run the daemon in a VM. A
+ * containerized Junior process needs a relay on its own Docker network.
  */
-export function usesEgressRelay(): boolean {
-  return process.platform !== "linux";
+export function usesEgressRelay(app: Pick<AppContext, "config">): boolean {
+  return (
+    process.platform !== "linux" ||
+    app.config.sandbox.docker.relayNetwork !== undefined
+  );
+}
+
+/** Return the address where a relay reaches this process's proxy. */
+async function relayProxyAddress(
+  app: Pick<AppContext, "config">,
+): Promise<string> {
+  const network = app.config.sandbox.docker.relayNetwork;
+  if (!network) return "host-gateway";
+  // Docker sets a container's host name to its id by default.
+  const self = await dockerJson<RelayInspect>(app, {
+    path: `/containers/${encodeURIComponent(os.hostname())}/json`,
+  });
+  const address = self.NetworkSettings.Networks[network]?.IPAddress;
+  if (!address) {
+    throw new Error(
+      `This container is not connected to Docker network ${network}`,
+    );
+  }
+  return address;
 }
 
 async function inspectRelay(
@@ -101,7 +127,8 @@ function relayFiles(ca: EgressCa, container: SandboxContainer): Buffer {
  * that the sandbox's redirect rules send traffic to.
  *
  * A relay sends to one proxy port. When another process applies the policy,
- * this replaces the relay so that it sends to that process's proxy.
+ * this replaces the relay so that it sends to that process's proxy. It also
+ * replaces a relay whose sandbox or proxy address changed.
  */
 export async function ensureEgressRelay(
   app: Pick<AppContext, "config">,
@@ -110,10 +137,14 @@ export async function ensureEgressRelay(
   proxyPort: number,
 ): Promise<string> {
   const name = egressRelayName(container.name);
+  const network = app.config.sandbox.docker.relayNetwork;
+  const proxyAddress = await relayProxyAddress(app);
+  const route = `${container.ip}>${proxyAddress}`;
   const existing = await inspectRelay(app, name);
   if (
     existing?.State.Running &&
-    existing.Config.Labels[TARGET_LABEL] === String(proxyPort)
+    existing.Config.Labels[TARGET_LABEL] === String(proxyPort) &&
+    existing.Config.Labels[ROUTE_LABEL] === route
   ) {
     return relayAddress(container, existing);
   }
@@ -132,7 +163,7 @@ export async function ensureEgressRelay(
       Image: await ensureRuntimeImage(app, SANDBOX_RUNTIME),
       Cmd: [
         "socat",
-        `TCP-LISTEN:${RELAY_PORT},fork,reuseaddr`,
+        `TCP-LISTEN:${RELAY_PORT},fork,reuseaddr,range=${container.ip}/32`,
         `OPENSSL:${RELAY_PROXY_HOST}:${proxyPort},cert=${RELAY_DIR}/client.pem,key=${RELAY_DIR}/client-key.pem,cafile=${RELAY_DIR}/ca.pem`,
       ],
       User: "root",
@@ -140,13 +171,23 @@ export async function ensureEgressRelay(
       Labels: {
         [DOCKER_SANDBOX_LABEL]: `relay:${container.name}`,
         [TARGET_LABEL]: String(proxyPort),
+        [ROUTE_LABEL]: route,
       },
       HostConfig: {
         NetworkMode: container.name,
-        ExtraHosts: [`${RELAY_PROXY_HOST}:host-gateway`],
+        ExtraHosts: [`${RELAY_PROXY_HOST}:${proxyAddress}`],
+        // A relay on two networks must not route packets between them.
+        Sysctls: { "net.ipv4.ip_forward": "0" },
       },
     },
   });
+  if (network) {
+    await dockerRequest(app, {
+      method: "POST",
+      path: `/networks/${encodeURIComponent(network)}/connect`,
+      body: { Container: created.Id },
+    });
+  }
   await dockerRequest(app, {
     method: "PUT",
     path: `/containers/${created.Id}/archive`,

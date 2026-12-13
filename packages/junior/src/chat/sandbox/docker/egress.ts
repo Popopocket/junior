@@ -522,7 +522,7 @@ async function startProxy(app: Pick<AppContext, "config">): Promise<Proxy> {
     handleConnection(proxy, server, connections, socket, sourceIp).catch(() =>
       socket.destroy(),
     );
-  const listener = usesEgressRelay()
+  const listener = usesEgressRelay(app)
     ? tls.createServer(
         {
           key: proxy.leafKey.export({ type: "pkcs8", format: "pem" }),
@@ -602,7 +602,7 @@ export async function applyEgressPolicy(
       name: container.name,
       policy,
     });
-    target = usesEgressRelay()
+    target = usesEgressRelay(app)
       ? await ensureEgressRelay(app, container, proxy.ca, proxy.port)
       : `${container.gateway}:${proxy.port}`;
   } else if (proxyPromise) {

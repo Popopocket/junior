@@ -32,6 +32,13 @@ export const sandboxSchema = z
         dir: z.string().optional(),
         /** PEM file with more CA certificates for each sandbox to trust. */
         extraCaCertsFile: z.string().optional(),
+        /**
+         * Docker network of a containerized Junior process. Egress relays
+         * join it to reach this process's proxy.
+         */
+        relayNetwork: z.string().optional(),
+        /** Install every declared plugin dependency, not the small base. */
+        fullRuntime: z.boolean().default(false),
       })
       .prefault({}),
     /**
@@ -103,6 +110,8 @@ export function readSandboxEnv(env: Env): z.input<typeof sandboxSchema> {
       dir: env["JUNIOR_DOCKER_SANDBOX_DIR"]?.trim() || undefined,
       extraCaCertsFile:
         env["JUNIOR_DOCKER_SANDBOX_EXTRA_CA_CERTS"]?.trim() || undefined,
+      relayNetwork: env["JUNIOR_DOCKER_RELAY_NETWORK"]?.trim() || undefined,
+      fullRuntime: env["JUNIOR_DOCKER_SANDBOX_FULL_RUNTIME"]?.trim() === "1",
     },
     vercel: {
       token: toOptionalTrimmed(env["VERCEL_TOKEN"]),
