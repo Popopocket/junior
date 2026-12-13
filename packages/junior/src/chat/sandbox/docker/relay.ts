@@ -22,21 +22,16 @@ import type { AppContext } from "@/app/context-types";
 // Module overview: the egress relay for sandboxes that cannot reach the proxy
 // through their network gateway.
 //
-// On Docker Desktop and OrbStack, the daemon runs in a Linux VM. A sandbox
-// cannot reach a proxy on the host through its network gateway. Through
+// On Docker Desktop and OrbStack, the daemon runs in a Linux VM. Through
 // `host.docker.internal`, the host sees every connection come from one VM
-// address. So the proxy cannot tell sandboxes apart by source address.
+// address, so the proxy cannot tell sandboxes apart by source address. When
+// Junior runs in a container, the gateway is the Docker host, not Junior.
 //
-// When Junior itself runs in a container, the gateway is the Docker host, not
-// the Junior container that listens.
-//
-// A relay container joins the sandbox's own network. For a containerized
-// Junior process it also joins that process's network. It accepts connections
-// only from the sandbox's address. The relay sends each connection to the proxy over TLS with a
-// client certificate for the sandbox's container id. The egress CA signs that
-// certificate, and the key stays in the relay container. The proxy accepts
-// only connections with a valid client certificate, so a sandbox cannot use
-// another sandbox's identity.
+// A relay container joins the sandbox's own network, and the network of a
+// containerized Junior. It accepts connections only from the sandbox, and
+// sends each one to the proxy over TLS with a client certificate for the
+// sandbox's container id. The key stays in the relay container, so a sandbox
+// cannot use another sandbox's identity.
 
 /** Host name of the Docker host as seen from a container. */
 export const RELAY_PROXY_HOST = "host.docker.internal";
@@ -81,7 +76,7 @@ async function relayProxyAddress(
   const address = self.NetworkSettings.Networks[network]?.IPAddress;
   if (!address) {
     throw new Error(
-      `The Junior container is not connected to Docker network ${network}`,
+      `This container is not connected to Docker network ${network}`,
     );
   }
   return address;
