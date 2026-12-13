@@ -25,7 +25,10 @@ export type PluginModelIds = Pick<
 >;
 
 /** The config that plugin model calls read: models and the gateway key. */
-export type PluginModelSource = Pick<ChatConfig, "aiGateway"> & {
+export type PluginModelSource = Pick<
+  ChatConfig,
+  "aiGateway" | "completionEndpoint"
+> & {
   bot: PluginModelIds;
 };
 
@@ -53,6 +56,7 @@ export function createPluginModel(
           ? config.bot.modelId
           : config.bot.fastModelId);
       const result = await completeObject({
+        completionEndpoint: config.completionEndpoint,
         gatewayApiKey: config.aiGateway.apiKey,
         modelId,
         schema: input.schema,

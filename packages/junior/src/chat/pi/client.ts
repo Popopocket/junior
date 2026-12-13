@@ -5,12 +5,14 @@ import {
   type ThinkingLevel,
   type Tool,
 } from "@earendil-works/pi-ai/compat";
-import {
-  findGatewayModel,
-  GATEWAY_PROVIDER,
-  resolveGatewayModel,
-} from "@/chat/pi/gateway-models";
+import { findGatewayModel, GATEWAY_PROVIDER } from "@/chat/pi/gateway-models";
 import { createGatewayProvider } from "@ai-sdk/gateway";
+import { createOpenAI } from "@ai-sdk/openai";
+import { resolveCompletionCredential } from "@/chat/pi/completion-auth";
+import {
+  resolveCompletionModel,
+  type CompletionEndpoint,
+} from "@/config/completion-endpoint";
 import {
   getGatewayApiKey,
   resolveGatewayCredential,
@@ -158,6 +160,8 @@ function extractText(message: {
 export async function completeText(params: {
   /** AI Gateway API key from config, for when Vercel OIDC is unavailable. */
   gatewayApiKey: string | undefined;
+  /** Serves the completion instead of AI Gateway when it is configured. */
+  completionEndpoint?: CompletionEndpoint | undefined;
   modelId: string;
   system?: string | undefined;
   messages: Message[];
@@ -178,8 +182,14 @@ export async function completeText(params: {
     ...args: Parameters<ModelStream>
   ) => Pick<ReturnType<ModelStream>, "result">;
 }) {
-  const model = resolveGatewayModel(params.modelId);
-  const credential = await resolveGatewayCredential(params.gatewayApiKey);
+  const model = resolveCompletionModel(
+    params.completionEndpoint,
+    params.modelId,
+  );
+  const credential = await resolveCompletionCredential({
+    aiGateway: { apiKey: params.gatewayApiKey },
+    completionEndpoint: params.completionEndpoint,
+  });
   let message: AssistantMessage;
   try {
     message = await withLogContext(
@@ -226,7 +236,7 @@ export async function completeText(params: {
     const providerMessage =
       message.errorMessage?.trim() || "Unknown provider error";
     logWarn("ai.completion.provider_error", {
-      "gen_ai.provider.name": GEN_AI_PROVIDER_NAME,
+      "gen_ai.provider.name": model.provider,
       "gen_ai.operation.name": GEN_AI_OPERATION_CHAT,
       "gen_ai.request.model": params.modelId,
       "gen_ai.prompt.name": params.promptName,
@@ -271,6 +281,7 @@ function logContextFromMetadata(
 }
 
 function objectCompletionCost(
+  endpoint: CompletionEndpoint | undefined,
   modelId: string,
   usage: LanguageModelUsage,
 ): number | undefined {
@@ -280,7 +291,7 @@ function objectCompletionCost(
     return undefined;
   }
 
-  return calculateCost(resolveGatewayModel(modelId), {
+  return calculateCost(resolveCompletionModel(endpoint, modelId), {
     input,
     output,
     cacheRead,
@@ -295,11 +306,12 @@ function objectCompletionCost(
 
 /** Estimate cost without changing the outcome of a successful completion. */
 function bestEffortObjectCompletionCost(
+  endpoint: CompletionEndpoint | undefined,
   modelId: string,
   usage: LanguageModelUsage,
 ): number | undefined {
   try {
-    return objectCompletionCost(modelId, usage);
+    return objectCompletionCost(endpoint, modelId, usage);
   } catch (error) {
     logWarn("ai.completion.cost_estimate.failed", {
       "exception.message":
@@ -310,10 +322,44 @@ function bestEffortObjectCompletionCost(
   }
 }
 
+// The language model of a structured completion, and the options that the
+// endpoint's models need.
+function objectLanguageModel(
+  endpoint: CompletionEndpoint | undefined,
+  modelId: string,
+  token: string,
+  thinkingLevel: ThinkingLevel | undefined,
+) {
+  if (!endpoint) {
+    return { model: createGatewayProvider({ apiKey: token }).chat(modelId) };
+  }
+  const { reasoning } = resolveCompletionModel(endpoint, modelId);
+  const provider = createOpenAI({ baseURL: endpoint.baseUrl, apiKey: token });
+  return {
+    model:
+      endpoint.api === "responses"
+        ? provider.responses(modelId)
+        : provider.chat(modelId),
+    providerOptions: {
+      openai: {
+        // The SDK knows only OpenAI's own reasoning model ids.
+        forceReasoning: reasoning,
+        ...(reasoning && thinkingLevel
+          ? { reasoningEffort: thinkingLevel }
+          : undefined),
+        // Junior keeps the history. The endpoint must not store it.
+        ...(endpoint.api === "responses" ? { store: false } : undefined),
+      },
+    },
+  };
+}
+
 /** Execute a schema-constrained completion using the AI SDK structured output path. */
 export async function completeObject<TSchema extends ZodTypeAny>(params: {
   /** AI Gateway API key from config, for when Vercel OIDC is unavailable. */
   gatewayApiKey: string | undefined;
+  /** Serves the completion instead of AI Gateway when it is configured. */
+  completionEndpoint?: CompletionEndpoint | undefined;
   modelId: string;
   schema: TSchema;
   system?: string;
@@ -328,16 +374,26 @@ export async function completeObject<TSchema extends ZodTypeAny>(params: {
   // Plugins can name a model outside the catalog, so a miss sends the sum.
   const maxOutputTokens = structuredOutputTokenLimit(
     params.maxTokens,
-    findGatewayModel(params.modelId)?.maxTokens,
+    params.completionEndpoint
+      ? resolveCompletionModel(params.completionEndpoint, params.modelId)
+          .maxTokens
+      : findGatewayModel(params.modelId)?.maxTokens,
   );
-  const credential = await resolveGatewayCredential(params.gatewayApiKey);
-  const provider = createGatewayProvider({ apiKey: credential.token });
+  const credential = await resolveCompletionCredential({
+    aiGateway: { apiKey: params.gatewayApiKey },
+    completionEndpoint: params.completionEndpoint,
+  });
   try {
     const result = await withLogContext(
       logContextFromMetadata(params.modelId, params.metadata),
       () =>
         generateText({
-          model: provider.chat(params.modelId),
+          ...objectLanguageModel(
+            params.completionEndpoint,
+            params.modelId,
+            credential.token,
+            params.thinkingLevel,
+          ),
           output: Output.object({ schema: params.schema }),
           prompt: params.prompt,
           ...(params.system !== undefined
@@ -370,6 +426,7 @@ export async function completeObject<TSchema extends ZodTypeAny>(params: {
     }
     const object = result.output as z.infer<TSchema>;
     const costUsd = bestEffortObjectCompletionCost(
+      params.completionEndpoint,
       params.modelId,
       result.usage,
     );

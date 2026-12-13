@@ -4,8 +4,8 @@
 import { stopChildAgentsOf } from "@/chat/child-agents/stop";
 import { routeHeldSlackMessages } from "@/chat/ingress/slack-passive-route";
 import { findRefusedReplySeqs } from "@/delivery/reply-failed";
-import { getGatewayApiKey } from "@/chat/pi/client";
-import { resolveGatewayModel } from "@/chat/pi/gateway-models";
+import { getCompletionApiKey } from "@/chat/pi/completion-auth";
+import { resolveCompletionModel } from "@/config/completion-endpoint";
 import { modelStreamFor } from "@/chat/pi/model-streams";
 import type { AppContext } from "@/app/context-types";
 import type { BotConfig } from "@/chat/config";
@@ -78,7 +78,8 @@ const MAX_ATTEMPTS = 5;
 const MAX_MODEL_ATTEMPTS = 4;
 
 /**
- * The model client of core Turns on this deployment: the AI Gateway. Its
+ * The model client of core Turns on this deployment: the AI Gateway, or the
+ * configured completion endpoint. Its
  * requests go through `wrapSend`, such as main's cache warming recorder.
  */
 export function createGatewayModelClient(
@@ -91,9 +92,13 @@ export function createGatewayModelClient(
   // limits fails no request, and warmups resend the fitted context.
   const fitImages = createContextImageFitter();
   return modelClient({
-    spans: gatewayModelSpans(app.config.bot.name),
-    apiKey: () => getGatewayApiKey(app.config.aiGateway.apiKey),
-    resolveModel: resolveGatewayModel,
+    spans: gatewayModelSpans(
+      app.config.bot.name,
+      app.config.completionEndpoint,
+    ),
+    apiKey: () => getCompletionApiKey(app.config),
+    resolveModel: (id) =>
+      resolveCompletionModel(app.config.completionEndpoint, id),
     send: async (model, context, options) =>
       send(
         model,

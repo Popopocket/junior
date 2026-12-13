@@ -64,8 +64,11 @@ type ModelCallAttribution =
       cost: { owner: "caller" } | NoThread;
     };
 
-// The app config gives the AI Gateway key, so callers do not pass it.
-type Attributed<TParams> = Omit<TParams, "gatewayApiKey" | "promptName"> &
+// The app config gives the AI Gateway key and the completion endpoint.
+type Attributed<TParams> = Omit<
+  TParams,
+  "completionEndpoint" | "gatewayApiKey" | "promptName"
+> &
   ModelCallAttribution;
 
 type ModelApp = Pick<AppContext, "config" | "stores">;
@@ -147,6 +150,7 @@ export async function completeText(
   const result = await withCallPrivacy(app, params, () =>
     gateway.completeText({
       ...gatewayParams(params),
+      completionEndpoint: app.config.completionEndpoint,
       gatewayApiKey: app.config.aiGateway.apiKey,
       stream: tracedModelStreamFor(app),
     }),
@@ -167,6 +171,7 @@ export async function completeObject<TSchema extends ZodTypeAny>(
   const result = await withCallPrivacy(app, params, () =>
     gateway.completeObject<TSchema>({
       ...gatewayParams(params),
+      completionEndpoint: app.config.completionEndpoint,
       gatewayApiKey: app.config.aiGateway.apiKey,
     }),
   );

@@ -74,7 +74,9 @@ export const MAX_EAGER_SLACK_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_MESSAGE_IMAGE_ATTACHMENTS = 3;
 const MAX_VISION_SUMMARY_CHARS = 500;
 
-type VisionBotConfig = Pick<BotConfig, "modelId" | "visionModelId">;
+type VisionBotConfig = Pick<BotConfig, "modelId" | "visionModelId"> & {
+  modelAcceptsImages?: boolean | undefined;
+};
 
 export interface VisionContextDeps {
   attachmentStorage?: AttachmentStorage;
@@ -153,8 +155,11 @@ export function isVisionEnabled(
 }
 
 /** Report whether the main agent model accepts image input. */
-function agentModelAcceptsImages(bot: Pick<BotConfig, "modelId">): boolean {
-  return resolveGatewayModel(bot.modelId).input.includes("image");
+function agentModelAcceptsImages(bot: VisionBotConfig): boolean {
+  return (
+    bot.modelAcceptsImages ??
+    resolveGatewayModel(bot.modelId).input.includes("image")
+  );
 }
 
 /** Report whether the agent can read current-message images by any path. */

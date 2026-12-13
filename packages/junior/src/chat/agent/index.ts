@@ -55,8 +55,8 @@ import {
   actorLogContext,
   credentialUserSubjectId,
 } from "@/chat/credentials/context";
-import { GEN_AI_PROVIDER_NAME, getGatewayApiKey } from "@/chat/pi/client";
-import { resolveGatewayModel } from "@/chat/pi/gateway-models";
+import { getCompletionApiKey } from "@/chat/pi/completion-auth";
+import { resolveCompletionModel } from "@/config/completion-endpoint";
 import {
   readAgentHistory,
   type AgentRequestStreamFn,
@@ -819,7 +819,10 @@ async function executeAgentRunInPrivacyContext(
       spanContext,
       state,
       supportsImageInput: () =>
-        resolveGatewayModel(activeModelId).input.includes("image"),
+        resolveCompletionModel(
+          app.config.completionEndpoint,
+          activeModelId,
+        ).input.includes("image"),
       surface,
       toolCalls,
       userInput,
@@ -1236,7 +1239,7 @@ async function executeAgentRunInPrivacyContext(
     };
     agent = new Agent({
       // Resolve on every provider call so runtime OIDC tokens stay fresh.
-      getApiKey: () => getGatewayApiKey(app.config.aiGateway.apiKey),
+      getApiKey: () => getCompletionApiKey(app.config),
       // One AI Gateway session per Conversation, not a prompt fingerprint.
       // A fork continues its source's session.
       sessionId: await loadModelSession(app.sql, conversationId),
@@ -1377,7 +1380,10 @@ async function executeAgentRunInPrivacyContext(
       },
       initialState: {
         systemPrompt: baseInstructions,
-        model: resolveGatewayModel(activeModelId),
+        model: resolveCompletionModel(
+          app.config.completionEndpoint,
+          activeModelId,
+        ),
         thinkingLevel: toPiReasoningLevel(reasoningLevel),
         tools: wiring.agentTools,
       },
@@ -1542,7 +1548,10 @@ async function executeAgentRunInPrivacyContext(
             } catch (error) {
               if (runResume.timedOut) {
                 logWarn("agent.turn.timed_out", {
-                  "gen_ai.provider.name": GEN_AI_PROVIDER_NAME,
+                  "gen_ai.provider.name": resolveCompletionModel(
+                    app.config.completionEndpoint,
+                    activeModelId,
+                  ).provider,
                   "gen_ai.operation.name": "invoke_agent",
                   "gen_ai.request.model": activeModelId,
                   "gen_ai.request.reasoning.level": reasoningLevel,
@@ -1757,7 +1766,10 @@ async function executeAgentRunInPrivacyContext(
                   "app.ai.refusal_fallback.model": refusalFallback.modelId,
                 });
                 activeModelId = refusalFallback.modelId;
-                agent!.state.model = resolveGatewayModel(activeModelId);
+                agent!.state.model = resolveCompletionModel(
+                  app.config.completionEndpoint,
+                  activeModelId,
+                );
                 run = agent!.continue();
                 continue;
               }

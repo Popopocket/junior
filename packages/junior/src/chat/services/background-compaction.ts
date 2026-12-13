@@ -41,8 +41,8 @@ import {
   type AgentRequestStreamFn,
   withAgentRequest,
 } from "@/chat/pi/agent-history";
-import { getGatewayApiKey } from "@/chat/pi/client";
-import { resolveGatewayModel } from "@/chat/pi/gateway-models";
+import { getCompletionApiKey } from "@/chat/pi/completion-auth";
+import { resolveCompletionModel } from "@/config/completion-endpoint";
 import { projectThreadEvents } from "@/chat/pi/thread-events";
 import { tracedModelStreamFor } from "@/chat/pi/model-streams";
 import { withChatStreamTelemetry } from "@/chat/pi/chat-span";
@@ -530,7 +530,7 @@ async function prepareSummary(
         // The live agent sets only these request options. Keep them equal,
         // or the request prefix differs and the provider cache misses.
         const agent = new Agent({
-          getApiKey: () => getGatewayApiKey(app.config.aiGateway.apiKey),
+          getApiKey: () => getCompletionApiKey(app.config),
           sessionId: message.conversationId,
           transformContext: createContextImageFitter(),
           streamFn: withAgentRequest(summaryStreamFn, {
@@ -539,7 +539,10 @@ async function prepareSummary(
           }),
           initialState: {
             systemPrompt: snapshot.systemPrompt,
-            model: resolveGatewayModel(snapshot.modelId),
+            model: resolveCompletionModel(
+              app.config.completionEndpoint,
+              snapshot.modelId,
+            ),
             thinkingLevel: snapshot.thinkingLevel,
             tools,
           },

@@ -48,7 +48,7 @@ import { createCodeModeTool } from "@/chat/tools/codemode";
 import { createExecuteToolTool } from "@/chat/tools/execute-tool";
 import { createSearchToolsTool } from "@/chat/tools/search-tools";
 import { getWorkspace } from "@/workspaces/store";
-import { resolveGatewayModel } from "@/chat/pi/gateway-models";
+import { resolveCompletionModel } from "@/config/completion-endpoint";
 import type {
   StepTools,
   ToolDefinition,
@@ -436,7 +436,11 @@ async function turnTools(
     requester,
     sandbox,
     place,
-    () => resolveGatewayModel(modelId).input.includes("image"),
+    () =>
+      resolveCompletionModel(
+        deps.app.config.completionEndpoint,
+        modelId,
+      ).input.includes("image"),
   );
   const { destination } = place;
   const mcp = openTurnMcp(deps, turn, requester, {
