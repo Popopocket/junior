@@ -1,5 +1,5 @@
 import type { BotConfig } from "@/chat/config";
-import { resolveGatewayModel } from "@/chat/pi/gateway-models";
+import { findGatewayModel } from "@/chat/pi/gateway-models";
 
 const COMPACTION_TRIGGER_RATIO = 0.9;
 const CONTEXT_INPUT_LIMIT_RATIO = 0.95;
@@ -48,13 +48,15 @@ export function calculateContextCompactionTargetTokens(
 
 /**
  * Cap one model's advertised context capacity with the bot's
- * `contextWindowTokens`.
+ * `contextWindowTokens`. Config already caps it for the models of a completion
+ * endpoint, which the AI Gateway catalog can lack.
  */
 export function getModelContextBudget(
   modelId: string,
   contextWindowTokens: number,
 ): ModelContextBudget {
-  const model = resolveGatewayModel(modelId);
+  const model = findGatewayModel(modelId);
+  if (!model) return { contextWindow: contextWindowTokens };
   const advertisedContextWindow = positiveInteger(
     model.contextWindow,
     FALLBACK_CONTEXT_WINDOW_TOKENS,
@@ -103,9 +105,14 @@ export function getAgentContextInputLimitTokens(
 
 /** Resolve the visible conversation compaction threshold for the auxiliary model. */
 export function getThreadContextCompactionTriggerTokens(
-  bot: Pick<BotConfig, "contextWindowTokens" | "fastModelId">,
+  bot: Pick<BotConfig, "contextWindowTokens" | "fastModelId"> & {
+    fastContextWindowTokens?: number | undefined;
+  },
 ): number {
   return calculateContextCompactionTriggerTokens(
-    getModelContextBudget(bot.fastModelId, bot.contextWindowTokens),
+    getModelContextBudget(
+      bot.fastModelId,
+      bot.fastContextWindowTokens ?? bot.contextWindowTokens,
+    ),
   );
 }

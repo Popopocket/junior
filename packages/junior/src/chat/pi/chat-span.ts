@@ -5,6 +5,7 @@ import {
   getSystemMessageText,
 } from "@earendil-works/pi-ai";
 import type {
+  Api,
   AssistantMessage,
   Message,
   SimpleStreamOptions,
@@ -201,9 +202,9 @@ export function setChatSpanEndAttributes(
  * for example when the build has no Sentry instrumentation, it calls `base`
  * unchanged.
  */
-export function withChatSpanAttributes(
-  base: StreamFunction<"anthropic-messages", SimpleStreamOptions>,
-): StreamFunction<"anthropic-messages", SimpleStreamOptions> {
+export function withChatSpanAttributes<TApi extends Api>(
+  base: StreamFunction<TApi, SimpleStreamOptions>,
+): StreamFunction<TApi, SimpleStreamOptions> {
   return (model, context, options) => {
     const span = activePiAiChatSpan();
     if (!span) {

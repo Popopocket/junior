@@ -57,6 +57,11 @@ import { readSignInEnv, signInSchema } from "@/config/sign-in";
 import { readSkillsEnv, skillsSchema } from "@/config/skills";
 import { readSlackEnv, slackEnvNames, slackSchema } from "@/config/slack";
 import { deriveSql, readSqlEnv, sqlEnvNames, sqlSchema } from "@/config/sql";
+import {
+  completionEndpointEnvNames,
+  completionEndpointSchema,
+  readCompletionEndpointEnv,
+} from "@/config/completion-endpoint";
 import { readStateEnv, stateEnvNames, stateSchema } from "@/config/state";
 import { deriveTrust, trustSchema } from "@/config/trust";
 import {
@@ -75,6 +80,7 @@ const configObjectSchema = z.strictObject({
     provider: "vercel-blob",
   }),
   bot: botSchema.prefault({}),
+  completionEndpoint: completionEndpointSchema,
   configDefaults: configDefaultsSchema,
   dashboard: dashboardSchema,
   deployment: deploymentSchema,
@@ -110,7 +116,12 @@ function derive({
     config;
   return {
     ...config,
-    bot: deriveBot(bot, limits, functionMaxDurationSeconds),
+    bot: deriveBot(
+      bot,
+      limits,
+      functionMaxDurationSeconds,
+      config.completionEndpoint,
+    ),
     deployment: deriveDeployment(deployment),
     conversationWorkSoftYieldAfterMs: resolveThreadWorkSoftYieldAfterMs(
       functionMaxDurationSeconds,
@@ -143,6 +154,7 @@ export type EncryptionConfig = JuniorConfig["encryption"];
 /** Env var that sets each config field, for error messages. */
 const ENV_NAMES: Record<string, string> = {
   ...botEnvNames,
+  ...completionEndpointEnvNames,
   ...attachmentStorageEnvNames,
   ...queueEnvNames,
   ...killSwitchEnvNames,
@@ -162,6 +174,7 @@ function readEnv(env: Env): ConfigInput {
     artifacts: readArtifactsEnv(env),
     attachmentStorage: readAttachmentStorage(env),
     bot: readBotEnv(env),
+    completionEndpoint: readCompletionEndpointEnv(env),
     deployment: readDeploymentEnv(env),
     development: readDevelopmentEnv(env),
     memory: readMemoryEnv(env),

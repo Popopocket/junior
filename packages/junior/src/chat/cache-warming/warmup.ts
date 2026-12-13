@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import type { AssistantMessage } from "@earendil-works/pi-ai/compat";
 import { REPORT_BLOCKED_TOOL_NAME } from "@/chat/child-agents/blocked-report";
 import { logInfo, logWarn, withSpan } from "@/chat/logging";
-import { resolveGatewayModel } from "@/chat/pi/gateway-models";
+import { resolveCompletionModel } from "@/config/completion-endpoint";
 import type { ToolDefinitionsKey } from "@/chat/tool-support/registry";
 import type { TurnEngine } from "@/chat/configuration/compat__turn-engine";
 import { NO_REPLY_TOOL_NAME } from "@/chat/no-reply";
@@ -671,7 +671,10 @@ export async function runCacheWarmup(
         warm.definitions !== undefined &&
         (await definitionsChanged(state, warm.definitions));
 
-      const model = resolveGatewayModel(warm.modelId);
+      const model = resolveCompletionModel(
+        app.config.completionEndpoint,
+        warm.modelId,
+      );
       // Most specific first: the waiting child, its segment, and the parent.
       const [segment, ...parents] = [
         ...recordedSegments(warm),

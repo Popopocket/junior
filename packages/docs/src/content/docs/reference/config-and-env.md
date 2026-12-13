@@ -107,6 +107,44 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'
 
 Use one stable value per deployment. Rotating it invalidates pending internal queue callbacks and sandbox actor context signed with the previous value.
 
+## Custom completion endpoint
+
+Set these variables to send ordinary completions to an OpenAI-compatible
+endpoint instead of AI Gateway. Leave all four unset to keep Gateway. If you
+set one, the URL, key, and models are all required. Restart each process after
+a change.
+
+| Variable                 | Purpose                                                                          |
+| ------------------------ | -------------------------------------------------------------------------------- |
+| `AI_COMPLETION_BASE_URL` | API root, with `/v1` if the endpoint needs it. No credentials, query, or fragment. |
+| `AI_COMPLETION_API_KEY`  | Bearer key of this endpoint. Junior does not send it to Gateway.                 |
+| `AI_COMPLETION_API`      | `chat-completions` (default) or `responses`.                                     |
+| `AI_COMPLETION_MODELS`   | JSON object of the endpoint's models, by exact model id.                         |
+
+```dotenv title=".env.local"
+AI_COMPLETION_BASE_URL=http://127.0.0.1:8317/v1
+AI_COMPLETION_API_KEY=
+AI_COMPLETION_MODELS='{"my-model":{"contextWindow":400000,"maxTokens":65536,"input":["text"],"reasoning":true,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}}}'
+AI_MODEL=my-model
+AI_FAST_MODEL=my-model
+AI_GUARDIAN_MODEL=my-model
+AI_VISION_MODEL=
+```
+
+Agent Turns, child agents, Guardian, titles, compaction, structured output, and
+image analysis use the endpoint. Declare the model of each of these roles in
+`AI_COMPLETION_MODELS`, or Junior does not start. Decisions, embeddings,
+reranking, web search, transcription, and image generation stay on Gateway and
+need its credentials. Junior does not fall back from one to the other.
+
+- `cost` is in USD per million tokens. The Turn cost limit uses these prices,
+  so zero prices turn that limit off.
+- `maxTokens` must be less than `contextWindow`. Junior keeps that room free for
+  output.
+- Add `"image"` to `input` only when the model reads images.
+- The endpoint must support streaming, tool calls, and JSON schema output. Use
+  HTTPS outside a trusted network.
+
 ## Encryption keys
 
 Junior encrypts stored provider credentials with AES-256-GCM. The keys are separate from `JUNIOR_SECRET`, so you can rotate them on their own schedule. Each stored value records the id of the key that encrypted it.

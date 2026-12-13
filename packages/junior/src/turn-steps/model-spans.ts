@@ -1,7 +1,6 @@
-// The host's part of a core model request's `gen_ai.chat` span. Core sends
-// every request through AI Gateway, and the attributes keep the names of
-// main's spans so existing queries keep working. A private Conversation
-// records only message metadata, never content.
+// The host's part of a core model request's `gen_ai.chat` span. The
+// attributes keep the names of main's spans so existing queries keep working.
+// A private Conversation records only message metadata, never content.
 import { performance } from "node:perf_hooks";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
@@ -16,6 +15,10 @@ import {
 } from "@/chat/logging";
 import { gatewayRoutingAttributes } from "@/chat/pi/gateway-routing-attributes";
 import { requestPrefixAttributes } from "@/chat/pi/request-prefix-attributes";
+import {
+  COMPLETION_ENDPOINT_PROVIDER,
+  type CompletionEndpoint,
+} from "@/config/completion-endpoint";
 import type { ModelSpans } from "@/core/model/client";
 import type { ModelFailure } from "@/core/model/failure";
 import { noteStepModelReply, noteStepModelRequest } from "./step-agent-span";
@@ -26,18 +29,30 @@ const GATEWAY_ATTRIBUTES = {
   "server.port": 443,
 } as const;
 
+function endpointAttributes({ baseUrl }: CompletionEndpoint) {
+  const url = new URL(baseUrl);
+  return {
+    "gen_ai.provider.name": COMPLETION_ENDPOINT_PROVIDER,
+    "server.address": url.hostname,
+    "server.port": Number(url.port || (url.protocol === "https:" ? 443 : 80)),
+  };
+}
+
 /**
- * The span attributes and diagnostics of core's AI Gateway requests. Each
+ * The span attributes and diagnostics of core's model requests. Each
  * request is the agent's own, such as a step, a context summary or a warmup,
  * so its span names the agent.
  */
-export const gatewayModelSpans = (agentName: string): ModelSpans => ({
+export const gatewayModelSpans = (
+  agentName: string,
+  endpoint?: CompletionEndpoint,
+): ModelSpans => ({
   request: ({ model, session, context }) => {
     const content = model.recordContent;
     // The step's agent span sums its requests.
     noteStepModelRequest(context);
     return {
-      ...GATEWAY_ATTRIBUTES,
+      ...(endpoint ? endpointAttributes(endpoint) : GATEWAY_ATTRIBUTES),
       "gen_ai.operation.name": "chat",
       "gen_ai.agent.name": agentName,
       "gen_ai.request.model": model.id,

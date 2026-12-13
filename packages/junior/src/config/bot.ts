@@ -2,6 +2,10 @@
 // applies `createApp({ limits })` over them.
 import * as z from "zod";
 import { toOptionalTrimmed } from "@/chat/optional-string";
+import {
+  resolveCompletionModel,
+  type CompletionEndpoint,
+} from "@/config/completion-endpoint";
 import { resolveGatewayModel } from "@/chat/pi/gateway-models";
 import {
   parseTurnReasoningLevel,
@@ -142,17 +146,17 @@ export const limitsSchema = z.strictObject({
 
 /** Models, the bot name, and per-turn limits. */
 export const botSchema = z.strictObject({
-  modelId: gatewayModelId("modelId").default(DEFAULT_MODEL_ID),
-  fastModelId: gatewayModelId("fastModelId").default(DEFAULT_FAST_MODEL_ID),
-  guardianModelId: gatewayModelId("guardianModelId").default(
+  modelId: modelId("modelId").default(DEFAULT_MODEL_ID),
+  fastModelId: modelId("fastModelId").default(DEFAULT_FAST_MODEL_ID),
+  guardianModelId: modelId("guardianModelId").default(
     DEFAULT_GUARDIAN_MODEL_ID,
   ),
   webSearchModelId: gatewayModelId("webSearchModelId").default(
     DEFAULT_WEB_SEARCH_MODEL_ID,
   ),
-  refusalFallbackModelId: gatewayModelId("refusalFallbackModelId").optional(),
+  refusalFallbackModelId: modelId("refusalFallbackModelId").optional(),
   // Null turns vision off. Unset uses the default model.
-  visionModelId: gatewayModelId("visionModelId")
+  visionModelId: modelId("visionModelId")
     .nullable()
     .default(DEFAULT_VISION_MODEL_ID),
   decisionModelId: modelId("decisionModelId").default(
@@ -316,6 +320,39 @@ export function readBotEnv(env: Env) {
   };
 }
 
+// The input room of a declared model. Its output shares the window.
+function inputWindow(model: { contextWindow: number; maxTokens: number }) {
+  return model.contextWindow - model.maxTokens;
+}
+
+/**
+ * Check that the models of ordinary completions exist, and give the facts of
+ * completion endpoint models that the AI Gateway catalog does not have.
+ */
+function deriveCompletionModels(
+  bot: z.output<typeof botSchema>,
+  contextWindowTokens: number,
+  endpoint: CompletionEndpoint | undefined,
+) {
+  const main = resolveCompletionModel(endpoint, bot.modelId);
+  const fast = resolveCompletionModel(endpoint, bot.fastModelId);
+  const fallback = bot.refusalFallbackModelId
+    ? resolveCompletionModel(endpoint, bot.refusalFallbackModelId)
+    : main;
+  resolveCompletionModel(endpoint, bot.guardianModelId);
+  if (bot.visionModelId) resolveCompletionModel(endpoint, bot.visionModelId);
+  if (!endpoint) return { contextWindowTokens };
+  return {
+    contextWindowTokens: Math.min(
+      contextWindowTokens,
+      inputWindow(main),
+      inputWindow(fallback),
+    ),
+    fastContextWindowTokens: Math.min(contextWindowTokens, inputWindow(fast)),
+    modelAcceptsImages: main.input.includes("image"),
+  };
+}
+
 /**
  * Apply the createApp limits over the bot settings, and cap the turn timeout
  * at the function duration.
@@ -324,12 +361,17 @@ export function deriveBot(
   bot: z.output<typeof botSchema>,
   limits: z.output<typeof limitsSchema>,
   functionMaxDurationSeconds: number,
+  completionEndpoint?: CompletionEndpoint,
 ) {
   const maxTurnTimeoutMs = resolveMaxTurnTimeoutMs(functionMaxDurationSeconds);
   return {
     ...bot,
     slackUserName: bot.slackUserName ?? bot.name,
-    contextWindowTokens: limits.contextWindowTokens ?? bot.contextWindowTokens,
+    ...deriveCompletionModels(
+      bot,
+      limits.contextWindowTokens ?? bot.contextWindowTokens,
+      completionEndpoint,
+    ),
     maxAgentDepth: limits.maxAgentDepth ?? bot.maxAgentDepth,
     automatedTurnLimit: {
       maxTurns:
