@@ -53,7 +53,7 @@ async function proxyPort(
   app: AppContext,
   session: SandboxSession,
 ): Promise<number> {
-  if (usesEgressRelay()) {
+  if (usesEgressRelay(app)) {
     const relay = await dockerJson<{
       Config: { Labels: Record<string, string> };
     }>(app, {
@@ -110,7 +110,7 @@ async function unauthenticatedProxyReply(
   app: AppContext,
   port: number,
 ): Promise<string> {
-  const socket = usesEgressRelay()
+  const socket = usesEgressRelay(app)
     ? // A relay client that trusts the proxy but has no client certificate.
       tls.connect({
         host: "127.0.0.1",
@@ -198,6 +198,11 @@ describe.skipIf(!process.env["JUNIOR_DOCKER_SANDBOX_TEST"])(
             timeoutMs: SANDBOX_TIMEOUT_MS,
           });
           sessions.push(session);
+          const elevated = await session.runCommand({
+            cmd: "sudo",
+            args: ["-n", "id", "-u"],
+          });
+          expect(elevated.stdout.trim()).toBe("0");
           await session.writeFiles([{ path: "notes/a.txt", content: "kept" }]);
           const resumed = await createDockerSandboxProvider(
             appContext,

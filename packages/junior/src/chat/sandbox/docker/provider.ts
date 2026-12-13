@@ -196,12 +196,17 @@ const DOCKER_SNAPSHOT_PACKAGES = new Set([
 ]);
 
 /**
- * Keep only the small Docker base from the declared runtime dependencies.
+ * Keep only the small Docker base from the declared runtime dependencies,
+ * unless the deployment asks for the full runtime.
  *
  * Postinstall commands are skipped, because they often download large tools.
  * A base package that no plugin declares is not installed.
  */
-function selectSnapshotRuntime(runtime: SnapshotRuntime): SnapshotRuntime {
+function selectSnapshotRuntime(
+  app: Pick<AppContext, "config">,
+  runtime: SnapshotRuntime,
+): SnapshotRuntime {
+  if (app.config.sandbox.docker.fullRuntime) return runtime;
   return {
     dependencies: runtime.dependencies.filter(
       (dependency) =>
@@ -231,6 +236,6 @@ export function createDockerSandboxProvider(
       getWorkspaceSnapshotBuilder(app, name, signal),
     deleteWorkspaceSnapshotBuilders: (names) =>
       deleteWorkspaceSnapshotBuilders(app, names),
-    selectSnapshotRuntime,
+    selectSnapshotRuntime: (runtime) => selectSnapshotRuntime(app, runtime),
   };
 }

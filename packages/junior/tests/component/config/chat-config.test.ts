@@ -873,6 +873,8 @@ describe("sandbox config", () => {
       DOCKER_HOST: " unix:///tmp/docker.sock ",
       JUNIOR_DOCKER_SANDBOX_DIR: " ",
       JUNIOR_DOCKER_SANDBOX_EXTRA_CA_CERTS: " /etc/ca.pem ",
+      JUNIOR_DOCKER_RELAY_NETWORK: " junior_default ",
+      JUNIOR_DOCKER_SANDBOX_FULL_RUNTIME: "1",
       VERCEL_TOKEN: " tk ",
       VERCEL_TEAM_ID: "",
       VERCEL_PROJECT_ID: "pj",
@@ -880,6 +882,8 @@ describe("sandbox config", () => {
     expect(config.docker).toEqual({
       host: "unix:///tmp/docker.sock",
       extraCaCertsFile: "/etc/ca.pem",
+      relayNetwork: "junior_default",
+      fullRuntime: true,
     });
     expect(config.vercel).toEqual({ token: "tk", projectId: "pj" });
   });
