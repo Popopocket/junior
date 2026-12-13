@@ -297,18 +297,27 @@ function unreadableBodyResponse(eventId: string | undefined): Response {
 }
 
 /** Identify GitHub review writes whose body decides whether a grant is safe. */
-function isGitHubPullRequestReviewPost(input: {
+/** Match the GitHub writes whose policy reads the request body. */
+function isGitHubBodyPolicyWrite(input: {
   provider: string;
   requestMethod: string;
   upstreamUrl: URL;
 }): boolean {
+  if (
+    input.provider !== "github" ||
+    input.upstreamUrl.hostname.toLowerCase() !== "api.github.com"
+  ) {
+    return false;
+  }
+  const pathname = input.upstreamUrl.pathname.toLowerCase();
+  const method = input.requestMethod.toUpperCase();
   return (
-    input.provider === "github" &&
-    input.requestMethod.toUpperCase() === "POST" &&
-    input.upstreamUrl.hostname.toLowerCase() === "api.github.com" &&
-    /^\/repos\/[^/]+\/[^/]+\/pulls\/[^/]+\/reviews(?:\/[^/]+\/events)?$/.test(
-      input.upstreamUrl.pathname.toLowerCase(),
-    )
+    (method === "POST" &&
+      /^\/repos\/[^/]+\/[^/]+\/pulls\/[^/]+\/reviews(?:\/[^/]+\/events)?$/.test(
+        pathname,
+      )) ||
+    (method === "PUT" &&
+      /^\/repos\/[^/]+\/[^/]+\/pulls\/[^/]+\/merge$/.test(pathname))
   );
 }
 
@@ -320,7 +329,7 @@ function grantSelectionBodyText(
   }
   if (body.byteLength > GRANT_SELECTION_BODY_TEXT_LIMIT_BYTES) {
     throw new EgressPolicyDenied(
-      "GitHub pull request review request body is too large to inspect before issuing credentials.",
+      "GitHub pull request write body is too large to inspect before issuing credentials.",
     );
   }
   return new TextDecoder().decode(body);
@@ -521,7 +530,7 @@ export async function executeCredentialedEgressRequest(
   let grantSelection: SandboxEgressGrantSelection;
   try {
     grantSelection = await selectSandboxEgressGrant(app, {
-      ...(isGitHubPullRequestReviewPost({
+      ...(isGitHubBodyPolicyWrite({
         provider,
         requestMethod: request.method,
         upstreamUrl,

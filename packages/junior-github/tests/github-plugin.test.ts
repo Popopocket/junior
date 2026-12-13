@@ -3510,13 +3510,37 @@ via **Pat Requester**.
       access: "write",
       reason: "github.installation-write",
     });
+  });
+
+  it("allows a pull request merge as the App bot for a pinned head SHA", async () => {
     await expect(
       grantForEgress({
         method: "PUT",
         url: "https://api.github.com/repos/getsentry/junior/pulls/780/merge",
+        bodyText: JSON.stringify({
+          sha: "0123456789abcdef0123456789abcdef01234567",
+          merge_method: "squash",
+        }),
       }),
-    ).rejects.toThrow("This GitHub write request is not supported.");
+    ).resolves.toMatchObject({
+      name: "installation-write",
+      access: "write",
+      reason: "github.installation-write",
+    });
   });
+
+  it.each([undefined, "{", "null", "[]", "{}", '{"sha":"main"}'])(
+    "denies a pull request merge without a full head SHA: %s",
+    async (bodyText) => {
+      await expect(
+        grantForEgress({
+          method: "PUT",
+          url: "https://api.github.com/repos/getsentry/junior/pulls/780/merge",
+          ...(bodyText !== undefined ? { bodyText } : undefined),
+        }),
+      ).rejects.toThrow("requires the full reviewed head SHA");
+    },
+  );
 
   it("denies GitHub pull request approvals while allowing non-approve reviews", async () => {
     await expect(
